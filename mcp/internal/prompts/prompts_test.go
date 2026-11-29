@@ -115,6 +115,7 @@ func TestGetPromptReview(t *testing.T) {
 		assert.Contains(t, text, "deep reinforcement learning")
 		assert.NotContains(t, text, "**Target Collection**:")
 		assert.Contains(t, text, `inquire(query="deep reinforcement learning", limit=300)`)
+		assert.Contains(t, text, "inquire_status")
 		assert.NotContains(t, strings.ToLower(text), "bibtex")
 	})
 
@@ -197,6 +198,7 @@ func TestGetPromptGaps(t *testing.T) {
 		assert.Contains(t, text, "knowledge graphs")
 		assert.NotContains(t, text, "**Target Collection**:")
 		assert.Contains(t, text, `inquire(query="knowledge graphs", limit=300)`)
+		assert.Contains(t, text, "inquire_status")
 		assert.NotContains(t, strings.ToLower(text), "bibtex")
 	})
 

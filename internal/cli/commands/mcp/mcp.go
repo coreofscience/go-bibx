@@ -35,8 +35,14 @@ func New() *cli.Command {
 
 			colSvc := services.NewCollectionService(db)
 			anaSvc := services.NewAnalysisService(db, openalex.NewRestyClient())
+			jobSvc := services.NewInquireJobService(db, anaSvc, services.WithJobContext(ctx))
+			defer jobSvc.Close()
 
-			server := bibxmcp.NewServer(colSvc, anaSvc)
+			if err := jobSvc.RecoverStale(ctx, 0); err != nil {
+				return fmt.Errorf("failed to recover stale inquire jobs: %w", err)
+			}
+
+			server := bibxmcp.NewServer(colSvc, anaSvc, jobSvc)
 			if err := server.Run(ctx, &mcp.StdioTransport{}); err != nil {
 				return fmt.Errorf("failed to run mcp server: %w", err)
 			}

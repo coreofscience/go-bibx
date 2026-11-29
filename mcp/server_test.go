@@ -2,6 +2,7 @@ package mcp_test
 
 import (
 	"testing"
+	"time"
 
 	servicesmocks "github.com/coreofscience/go-bibx/internal/mocks/services"
 	bibxmcp "github.com/coreofscience/go-bibx/mcp"
@@ -14,7 +15,9 @@ func TestNewServer(t *testing.T) {
 	server := bibxmcp.NewServer(
 		servicesmocks.NewMockCollectionService(t),
 		servicesmocks.NewMockAnalysisService(t),
+		servicesmocks.NewMockInquireJobService(t),
 		bibxmcp.WithVersion("1.2.3"),
+		bibxmcp.WithInquireWaitTimeout(5*time.Second),
 	)
 	client := mcptest.Connect(t, server)
 
@@ -23,6 +26,7 @@ func TestNewServer(t *testing.T) {
 	assert.Equal(t, "bibx", init.ServerInfo.Name)
 	assert.Equal(t, "1.2.3", init.ServerInfo.Version)
 	assert.Contains(t, init.Instructions, "Tree of Science")
+	assert.Contains(t, init.Instructions, "inquire_status")
 
 	tools, err := client.ListTools(t.Context(), nil)
 	require.NoError(t, err)
@@ -31,7 +35,7 @@ func TestNewServer(t *testing.T) {
 		names[i] = tool.Name
 	}
 	assert.ElementsMatch(t, []string{
-		"list", "show", "inquire", "delete", "tos", "search", "works", "bibtex",
+		"list", "show", "inquire", "inquire_status", "delete", "tos", "search", "works", "bibtex",
 	}, names)
 
 	prompts, err := client.ListPrompts(t.Context(), nil)

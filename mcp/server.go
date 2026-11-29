@@ -8,6 +8,7 @@ package mcp
 import (
 	_ "embed"
 	"log/slog"
+	"time"
 	"uuid"
 
 	"github.com/coreofscience/go-bibx/internal/utils"
@@ -15,6 +16,7 @@ import (
 	"github.com/coreofscience/go-bibx/mcp/internal/prompts"
 	"github.com/coreofscience/go-bibx/mcp/internal/resources"
 	"github.com/coreofscience/go-bibx/mcp/internal/tools"
+	"github.com/coreofscience/go-bibx/mcp/internal/tools/collections"
 	"github.com/coreofscience/go-bibx/services"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -23,8 +25,9 @@ import (
 var instructions string
 
 type options struct {
-	logger  *slog.Logger
-	version string
+	logger             *slog.Logger
+	version            string
+	inquireWaitTimeout time.Duration
 }
 
 // Option configures the server built by [NewServer].
@@ -45,19 +48,34 @@ func WithVersion(version string) Option {
 	}
 }
 
+// WithInquireWaitTimeout sets how long the inquire tool waits for a newly
+// started job to finish before returning status "pending" or "running".
+// Defaults to 10s. Pass 0 to return immediately on cache misses without waiting.
+func WithInquireWaitTimeout(d time.Duration) Option {
+	return func(o *options) {
+		if d >= 0 {
+			o.inquireWaitTimeout = d
+		}
+	}
+}
+
 // NewServer creates an MCP server with every bibx tool, resource and prompt
 // registered on top of the given services.
 func NewServer(
 	collectionService services.CollectionService,
 	analysisService services.AnalysisService,
+	inquireJobService services.InquireJobService,
 	opts ...Option,
 ) *sdk.Server {
 	o := &options{
-		logger:  slog.Default(),
-		version: utils.ModuleVersion(),
+		logger:             slog.Default(),
+		version:            utils.ModuleVersion(),
+		inquireWaitTimeout: collections.DefaultInquireWaitTimeout,
 	}
 	for _, opt := range opts {
-		opt(o)
+		if opt != nil {
+			opt(o)
+		}
 	}
 
 	server := sdk.NewServer(
@@ -90,7 +108,7 @@ func NewServer(
 		},
 	)
 
-	tools.Register(server, collectionService, analysisService)
+	tools.Register(server, collectionService, analysisService, inquireJobService, o.inquireWaitTimeout)
 	resources.Register(server, collectionService, analysisService)
 	prompts.Register(server)
 
