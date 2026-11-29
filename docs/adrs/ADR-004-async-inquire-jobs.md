@@ -35,9 +35,10 @@ Job state lives in an `inquire_jobs` table (`000006_add_inquire_jobs`) with:
 - Status lifecycle: `pending` → `running` → `completed` | `failed`.
 - Stage tracking: `queued`, `fetching_seeds`, `enriching`, `scoring`, `storing`,
   `done`.
-- A partial unique index on `query_hash` where `status IN ('pending', 'running')`
-  so concurrent calls for the same normalized query and limit attach to the
-  existing active job instead of triggering duplicate OpenAlex fetches.
+- A partial unique index on `query_hash` where
+  `status IN ('pending', 'running')` so concurrent calls for the same normalized
+  query and limit attach to the existing active job instead of triggering
+  duplicate OpenAlex fetches.
 - `PRAGMA busy_timeout=5000` on SQLite connections so concurrent stage writes
   and status reads do not fail with `SQLITE_BUSY`.
 

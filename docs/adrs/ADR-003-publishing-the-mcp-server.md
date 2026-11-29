@@ -8,8 +8,8 @@ Accepted. Supersedes the part of ADR-001 that placed the MCP server under
 ## Context
 
 ADR-001 kept both delivery channels, the CLI and the MCP server, under
-`internal/`, so that external code could not couple to them. The only way to
-run the MCP server was `bibx mcp`, over stdio, against a single SQLite file.
+`internal/`, so that external code could not couple to them. The only way to run
+the MCP server was `bibx mcp`, over stdio, against a single SQLite file.
 
 Other applications need to serve the same tools themselves, for example over
 HTTP with a database per user. They could only do that by copying the server
@@ -34,8 +34,8 @@ func NewServer(
 `mcp/internal/`, so only the `mcp` package can import them.
 
 The tool schemas are already a contract with MCP clients. Exposing the Go types
-behind them would add a second contract, which every change to a tool would
-have to respect.
+behind them would add a second contract, which every change to a tool would have
+to respect.
 
 ### 2. Services in, transport out
 
