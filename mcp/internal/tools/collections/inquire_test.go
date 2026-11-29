@@ -18,10 +18,11 @@ import (
 )
 
 func TestInquireTool(t *testing.T) {
-	mockAnaSvc := servicesmocks.NewMockAnalysisService(t)
+	mockJobSvc := servicesmocks.NewMockInquireJobService(t)
 	server := mcp.NewServer(&mcp.Implementation{Name: "test-server", Version: "0.1.0"}, nil)
 
-	inquireTool := collections.NewInquire(mockAnaSvc)
+	const waitTimeout = 10 * time.Second
+	inquireTool := collections.NewInquire(mockJobSvc, waitTimeout)
 	inquireTool.Register(server)
 
 	client := mcptest.Connect(t, server)
@@ -44,71 +45,21 @@ func TestInquireTool(t *testing.T) {
 		assert.Equal(t, "inquire", res.Tools[0].Name)
 		assert.Equal(t, "Map a research topic", res.Tools[0].Title)
 		assert.True(t, *res.Tools[0].Annotations.OpenWorldHint)
-		mcptest.AssertPropertyDescriptions(t, res.Tools[0].InputSchema, "query", "limit", "force", "name")
-		mcptest.AssertPropertyDescriptions(t, res.Tools[0].OutputSchema, "collection", "is_new", "warnings")
+		mcptest.AssertPropertyDescriptions(t, res.Tools[0].InputSchema, "query", "limit", "force", "name", "return_immediately")
+		mcptest.AssertPropertyDescriptions(t, res.Tools[0].OutputSchema, "status", "job_id", "stage", "collection", "is_new", "warnings", "error")
 	})
 
-	t.Run("successful inquiry", func(t *testing.T) {
-		mockAnaSvc.EXPECT().
-			Inquire(mock.Anything, "graph algorithms", 200, mock.Anything).
-			Return(&services.InquireResult{
-				Collection: testCol,
-				IsNew:      true,
-				SeedCount:  200,
-			}, nil).
-			Once()
-
-		res, err := client.CallTool(t.Context(), &mcp.CallToolParams{
-			Name: "inquire",
-			Arguments: map[string]any{
-				"query": "graph algorithms",
-			},
-		})
-		require.NoError(t, err)
-		assert.False(t, res.IsError)
-
-		var out collections.InquireOutput
-		err = json.Unmarshal([]byte(res.Content[0].(*mcp.TextContent).Text), &out)
-		require.NoError(t, err)
-		assert.True(t, out.IsNew)
-		require.NotNil(t, out.Collection)
-		assert.Equal(t, colID.String(), out.Collection.ID)
-		assert.Equal(t, "graph algorithms", out.Collection.Query)
-		assert.Empty(t, out.Warnings)
-	})
-
-	t.Run("few matching works returns a warning", func(t *testing.T) {
-		mockAnaSvc.EXPECT().
-			Inquire(mock.Anything, "nosql cap theorem consistency", 200, mock.Anything).
-			Return(&services.InquireResult{
-				Collection: testCol,
-				IsNew:      true,
-				SeedCount:  1,
-			}, nil).
-			Once()
-
-		res, err := client.CallTool(t.Context(), &mcp.CallToolParams{
-			Name: "inquire",
-			Arguments: map[string]any{
-				"query": "nosql cap theorem consistency",
-			},
-		})
-		require.NoError(t, err)
-		assert.False(t, res.IsError)
-
-		var out collections.InquireOutput
-		err = json.Unmarshal([]byte(res.Content[0].(*mcp.TextContent).Text), &out)
-		require.NoError(t, err)
-		require.Len(t, out.Warnings, 1)
-		assert.Contains(t, out.Warnings[0], "only 1 of the 200 requested works")
-	})
-
-	t.Run("cached collection returns no warning", func(t *testing.T) {
-		mockAnaSvc.EXPECT().
-			Inquire(mock.Anything, "cached topic", 200, mock.Anything).
-			Return(&services.InquireResult{
-				Collection: testCol,
-				IsNew:      false,
+	t.Run("cached collection completes immediately without waiting", func(t *testing.T) {
+		mockJobSvc.EXPECT().
+			Start(mock.Anything, "cached topic", 200, services.InquireOptions{}).
+			Return(&services.InquireJob{
+				Query:        "cached topic",
+				ResultLimit:  200,
+				Status:       services.JobStatusCompleted,
+				Stage:        services.StageDone,
+				CollectionID: &colID,
+				Collection:   testCol,
+				IsNew:        false,
 			}, nil).
 			Once()
 
@@ -124,7 +75,224 @@ func TestInquireTool(t *testing.T) {
 		var out collections.InquireOutput
 		err = json.Unmarshal([]byte(res.Content[0].(*mcp.TextContent).Text), &out)
 		require.NoError(t, err)
+		assert.Equal(t, "completed", out.Status)
+		assert.Empty(t, out.JobID)
+		assert.Empty(t, out.Stage)
+		assert.False(t, out.IsNew)
+		require.NotNil(t, out.Collection)
+		assert.Equal(t, colID.String(), out.Collection.ID)
 		assert.Empty(t, out.Warnings)
+	})
+
+	t.Run("async job completing within wait timeout", func(t *testing.T) {
+		jobID := uuid.NewV7()
+		mockJobSvc.EXPECT().
+			Start(mock.Anything, "graph algorithms", 200, services.InquireOptions{Name: "graphs"}).
+			Return(&services.InquireJob{
+				ID:          jobID,
+				Query:       "graph algorithms",
+				ResultLimit: 200,
+				Status:      services.JobStatusPending,
+				Stage:       services.StageQueued,
+			}, nil).
+			Once()
+		mockJobSvc.EXPECT().
+			Wait(mock.Anything, jobID, waitTimeout).
+			Return(&services.InquireJob{
+				ID:           jobID,
+				Query:        "graph algorithms",
+				ResultLimit:  200,
+				Status:       services.JobStatusCompleted,
+				Stage:        services.StageDone,
+				CollectionID: &colID,
+				Collection:   testCol,
+				IsNew:        true,
+				SeedCount:    200,
+			}, nil).
+			Once()
+
+		res, err := client.CallTool(t.Context(), &mcp.CallToolParams{
+			Name: "inquire",
+			Arguments: map[string]any{
+				"query": "graph algorithms",
+				"name":  "graphs",
+			},
+		})
+		require.NoError(t, err)
+		assert.False(t, res.IsError)
+
+		var out collections.InquireOutput
+		err = json.Unmarshal([]byte(res.Content[0].(*mcp.TextContent).Text), &out)
+		require.NoError(t, err)
+		assert.Equal(t, "completed", out.Status)
+		assert.Equal(t, jobID.String(), out.JobID)
+		assert.Empty(t, out.Stage)
+		assert.True(t, out.IsNew)
+		require.NotNil(t, out.Collection)
+		assert.Equal(t, colID.String(), out.Collection.ID)
+		assert.Equal(t, "graph algorithms", out.Collection.Query)
+		assert.Empty(t, out.Warnings)
+	})
+
+	t.Run("still running after wait timeout returns running and job_id", func(t *testing.T) {
+		jobID := uuid.NewV7()
+		mockJobSvc.EXPECT().
+			Start(mock.Anything, "distributed consensus", 300, services.InquireOptions{Force: true}).
+			Return(&services.InquireJob{
+				ID:          jobID,
+				Query:       "distributed consensus",
+				ResultLimit: 300,
+				Status:      services.JobStatusPending,
+				Stage:       services.StageQueued,
+			}, nil).
+			Once()
+		mockJobSvc.EXPECT().
+			Wait(mock.Anything, jobID, waitTimeout).
+			Return(&services.InquireJob{
+				ID:          jobID,
+				Query:       "distributed consensus",
+				ResultLimit: 300,
+				Status:      services.JobStatusRunning,
+				Stage:       services.StageEnriching,
+			}, nil).
+			Once()
+
+		res, err := client.CallTool(t.Context(), &mcp.CallToolParams{
+			Name: "inquire",
+			Arguments: map[string]any{
+				"query": "distributed consensus",
+				"limit": 300,
+				"force": true,
+			},
+		})
+		require.NoError(t, err)
+		assert.False(t, res.IsError)
+
+		var out collections.InquireOutput
+		err = json.Unmarshal([]byte(res.Content[0].(*mcp.TextContent).Text), &out)
+		require.NoError(t, err)
+		assert.Equal(t, "running", out.Status)
+		assert.Equal(t, jobID.String(), out.JobID)
+		assert.Equal(t, "enriching", out.Stage)
+		assert.Nil(t, out.Collection)
+		assert.Empty(t, out.Warnings)
+	})
+
+	t.Run("return_immediately skips wait", func(t *testing.T) {
+		jobID := uuid.NewV7()
+		mockJobSvc.EXPECT().
+			Start(mock.Anything, "stream processing", 200, services.InquireOptions{}).
+			Return(&services.InquireJob{
+				ID:          jobID,
+				Query:       "stream processing",
+				ResultLimit: 200,
+				Status:      services.JobStatusPending,
+				Stage:       services.StageQueued,
+			}, nil).
+			Once()
+
+		res, err := client.CallTool(t.Context(), &mcp.CallToolParams{
+			Name: "inquire",
+			Arguments: map[string]any{
+				"query":              "stream processing",
+				"return_immediately": true,
+			},
+		})
+		require.NoError(t, err)
+		assert.False(t, res.IsError)
+
+		var out collections.InquireOutput
+		err = json.Unmarshal([]byte(res.Content[0].(*mcp.TextContent).Text), &out)
+		require.NoError(t, err)
+		assert.Equal(t, "pending", out.Status)
+		assert.Equal(t, jobID.String(), out.JobID)
+		assert.Equal(t, "queued", out.Stage)
+		assert.Nil(t, out.Collection)
+	})
+
+	t.Run("few matching works returns a warning", func(t *testing.T) {
+		jobID := uuid.NewV7()
+		mockJobSvc.EXPECT().
+			Start(mock.Anything, "nosql cap theorem consistency", 200, services.InquireOptions{}).
+			Return(&services.InquireJob{
+				ID:          jobID,
+				Query:       "nosql cap theorem consistency",
+				ResultLimit: 200,
+				Status:      services.JobStatusPending,
+				Stage:       services.StageQueued,
+			}, nil).
+			Once()
+		mockJobSvc.EXPECT().
+			Wait(mock.Anything, jobID, waitTimeout).
+			Return(&services.InquireJob{
+				ID:           jobID,
+				Query:        "nosql cap theorem consistency",
+				ResultLimit:  200,
+				Status:       services.JobStatusCompleted,
+				Stage:        services.StageDone,
+				CollectionID: &colID,
+				Collection:   testCol,
+				IsNew:        true,
+				SeedCount:    1,
+			}, nil).
+			Once()
+
+		res, err := client.CallTool(t.Context(), &mcp.CallToolParams{
+			Name: "inquire",
+			Arguments: map[string]any{
+				"query": "nosql cap theorem consistency",
+			},
+		})
+		require.NoError(t, err)
+		assert.False(t, res.IsError)
+
+		var out collections.InquireOutput
+		err = json.Unmarshal([]byte(res.Content[0].(*mcp.TextContent).Text), &out)
+		require.NoError(t, err)
+		assert.Equal(t, "completed", out.Status)
+		require.Len(t, out.Warnings, 1)
+		assert.Contains(t, out.Warnings[0], "only 1 of the 200 requested works")
+	})
+
+	t.Run("failed job returns tool error with failure details", func(t *testing.T) {
+		jobID := uuid.NewV7()
+		mockJobSvc.EXPECT().
+			Start(mock.Anything, "failing topic", 200, services.InquireOptions{}).
+			Return(&services.InquireJob{
+				ID:          jobID,
+				Query:       "failing topic",
+				ResultLimit: 200,
+				Status:      services.JobStatusPending,
+				Stage:       services.StageQueued,
+			}, nil).
+			Once()
+		mockJobSvc.EXPECT().
+			Wait(mock.Anything, jobID, waitTimeout).
+			Return(&services.InquireJob{
+				ID:          jobID,
+				Query:       "failing topic",
+				ResultLimit: 200,
+				Status:      services.JobStatusFailed,
+				Stage:       services.StageFetchingSeeds,
+				Error:       "upstream API error",
+			}, nil).
+			Once()
+
+		res, err := client.CallTool(t.Context(), &mcp.CallToolParams{
+			Name: "inquire",
+			Arguments: map[string]any{
+				"query": "failing topic",
+			},
+		})
+		require.NoError(t, err)
+		assert.True(t, res.IsError)
+
+		var out collections.InquireOutput
+		err = json.Unmarshal([]byte(res.Content[0].(*mcp.TextContent).Text), &out)
+		require.NoError(t, err)
+		assert.Equal(t, "failed", out.Status)
+		assert.Equal(t, jobID.String(), out.JobID)
+		assert.Equal(t, "upstream API error", out.Error)
 	})
 
 	t.Run("missing query returns error", func(t *testing.T) {
@@ -163,20 +331,83 @@ func TestInquireTool(t *testing.T) {
 		assert.Contains(t, resNeg.Content[0].(*mcp.TextContent).Text, "limit must be greater than 0")
 	})
 
-	t.Run("service failure returns error", func(t *testing.T) {
-		mockAnaSvc.EXPECT().
-			Inquire(mock.Anything, "failing topic", 200, mock.Anything).
-			Return(nil, errors.New("upstream API error")).
+	t.Run("start service failure returns error", func(t *testing.T) {
+		mockJobSvc.EXPECT().
+			Start(mock.Anything, "conflict topic", 200, services.InquireOptions{Name: "taken"}).
+			Return(nil, services.ErrCollectionExists).
 			Once()
 
 		res, err := client.CallTool(t.Context(), &mcp.CallToolParams{
 			Name: "inquire",
 			Arguments: map[string]any{
-				"query": "failing topic",
+				"query": "conflict topic",
+				"name":  "taken",
 			},
 		})
 		require.NoError(t, err)
 		assert.True(t, res.IsError)
-		assert.Contains(t, res.Content[0].(*mcp.TextContent).Text, "upstream API error")
+		assert.Contains(t, res.Content[0].(*mcp.TextContent).Text, services.ErrCollectionExists.Error())
+	})
+
+	t.Run("wait service failure returns error", func(t *testing.T) {
+		jobID := uuid.NewV7()
+		mockJobSvc.EXPECT().
+			Start(mock.Anything, "wait error topic", 200, services.InquireOptions{}).
+			Return(&services.InquireJob{
+				ID:          jobID,
+				Query:       "wait error topic",
+				ResultLimit: 200,
+				Status:      services.JobStatusPending,
+				Stage:       services.StageQueued,
+			}, nil).
+			Once()
+		mockJobSvc.EXPECT().
+			Wait(mock.Anything, jobID, waitTimeout).
+			Return(nil, errors.New("db closed")).
+			Once()
+
+		res, err := client.CallTool(t.Context(), &mcp.CallToolParams{
+			Name: "inquire",
+			Arguments: map[string]any{
+				"query": "wait error topic",
+			},
+		})
+		require.NoError(t, err)
+		assert.True(t, res.IsError)
+		assert.Contains(t, res.Content[0].(*mcp.TextContent).Text, "db closed")
+	})
+
+	t.Run("zero wait timeout skips wait", func(t *testing.T) {
+		noWaitMock := servicesmocks.NewMockInquireJobService(t)
+		noWaitServer := mcp.NewServer(&mcp.Implementation{Name: "test-server", Version: "0.1.0"}, nil)
+		collections.NewInquire(noWaitMock, 0).Register(noWaitServer)
+		noWaitClient := mcptest.Connect(t, noWaitServer)
+
+		jobID := uuid.NewV7()
+		noWaitMock.EXPECT().
+			Start(mock.Anything, "fast return", 200, services.InquireOptions{}).
+			Return(&services.InquireJob{
+				ID:          jobID,
+				Query:       "fast return",
+				ResultLimit: 200,
+				Status:      services.JobStatusPending,
+				Stage:       services.StageQueued,
+			}, nil).
+			Once()
+
+		res, err := noWaitClient.CallTool(t.Context(), &mcp.CallToolParams{
+			Name: "inquire",
+			Arguments: map[string]any{
+				"query": "fast return",
+			},
+		})
+		require.NoError(t, err)
+		assert.False(t, res.IsError)
+
+		var out collections.InquireOutput
+		err = json.Unmarshal([]byte(res.Content[0].(*mcp.TextContent).Text), &out)
+		require.NoError(t, err)
+		assert.Equal(t, "pending", out.Status)
+		assert.Equal(t, jobID.String(), out.JobID)
 	})
 }

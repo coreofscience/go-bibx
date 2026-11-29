@@ -5,14 +5,22 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
+	"uuid"
 
 	"github.com/coreofscience/go-bibx/mcp/internal/models"
 	"github.com/coreofscience/go-bibx/services"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// DefaultLimit is the default number of works to fetch if not specified.
-const DefaultLimit = 200
+const (
+	// DefaultLimit is the default number of works to fetch if not specified.
+	DefaultLimit = 200
+
+	// DefaultInquireWaitTimeout is how long inquire waits for a newly started
+	// job to complete before returning status "pending" or "running".
+	DefaultInquireWaitTimeout = 10 * time.Second
+)
 
 // InquireInput represents the input parameters for the Inquire tool.
 type InquireInput struct {
@@ -24,13 +32,20 @@ type InquireInput struct {
 	Force bool `json:"force,omitempty" jsonschema:"Re-fetch from OpenAlex and recompute the citation graph even if a cached collection exists for this query and limit"`
 	// Name is an optional name alias for the collection.
 	Name string `json:"name,omitempty" jsonschema:"Optional human-readable alias for referencing this collection in other tools"`
+	// ReturnImmediately bypasses the brief initial wait on a cache miss.
+	ReturnImmediately bool `json:"return_immediately,omitempty" jsonschema:"Return immediately with a job_id on a cache miss instead of waiting briefly for completion"`
 }
 
-// InquireOutput contains the collection details and whether it was newly queried.
+// InquireOutput contains the inquiry job status and, when completed, the
+// collection details.
 type InquireOutput struct {
-	Collection *models.CollectionSummary `json:"collection" jsonschema:"Metadata of the created or cached bibliographic collection"`
-	IsNew      bool                      `json:"is_new" jsonschema:"True if newly fetched and analyzed; false if an existing cached collection was returned"`
+	Status     string                    `json:"status" jsonschema:"Job status: pending, running, completed, or failed"`
+	JobID      string                    `json:"job_id,omitempty" jsonschema:"Job UUID to pass to inquire_status when status is pending or running"`
+	Stage      string                    `json:"stage,omitempty" jsonschema:"Current execution stage when the job is still in progress"`
+	Collection *models.CollectionSummary `json:"collection,omitempty" jsonschema:"Metadata of the created or cached bibliographic collection (present when status is completed)"`
+	IsNew      bool                      `json:"is_new,omitempty" jsonschema:"True if newly fetched and analyzed; false if an existing cached collection was returned"`
 	Warnings   []string                  `json:"warnings,omitempty" jsonschema:"Problems with the result that may need a different query, such as far fewer matching works than requested"`
+	Error      string                    `json:"error,omitempty" jsonschema:"Error message if the inquiry job failed"`
 }
 
 // lowSeedRatio is the fraction of the limit below which a newly fetched
@@ -46,17 +61,21 @@ const inquireDescription = "Fetch the OpenAlex works most relevant to a research
 	"The query is matched against titles and abstracts and every term must match, so use one concept of 1-3 words per call. " +
 	"Only " + seedFilters + " are fetched directly, whatever their type (journal articles, conference papers, reviews and so on). " +
 	"Works without references, such as many books, enter the collection only when a fetched work cites them. " +
-	"Results for the same query and limit are cached; pass force to re-fetch."
+	"Results for the same query and limit are cached; pass force to re-fetch. " +
+	"Uncached inquiries may run asynchronously and return status 'pending' or 'running' with a job_id; " +
+	"poll inquire_status with that job_id until status is 'completed' or 'failed'."
 
 // Inquire holds the inquire tool.
 type Inquire struct {
-	service services.AnalysisService
+	jobs        services.InquireJobService
+	waitTimeout time.Duration
 }
 
-// NewInquire creates an [Inquire] instance.
-func NewInquire(service services.AnalysisService) *Inquire {
+// NewInquire creates an [Inquire] instance backed by the given [services.InquireJobService].
+func NewInquire(jobs services.InquireJobService, waitTimeout time.Duration) *Inquire {
 	return &Inquire{
-		service: service,
+		jobs:        jobs,
+		waitTimeout: waitTimeout,
 	}
 }
 
@@ -102,7 +121,7 @@ func (i *Inquire) Handle(
 		limit = input.Limit
 	}
 
-	res, err := i.service.Inquire(ctx, query, limit, services.InquireOptions{
+	job, err := i.jobs.Start(ctx, query, limit, services.InquireOptions{
 		Force: input.Force,
 		Name:  input.Name,
 	})
@@ -110,22 +129,53 @@ func (i *Inquire) Handle(
 		return nil, nil, fmt.Errorf("failed to inquire collection: %w", err)
 	}
 
-	return &mcp.CallToolResult{IsError: false}, &InquireOutput{
-		Collection: models.NewCollectionSummaryFromModel(res.Collection),
-		IsNew:      res.IsNew,
-		Warnings:   inquireWarnings(res, limit),
-	}, nil
+	if !job.Status.IsTerminal() && !input.ReturnImmediately && i.waitTimeout > 0 {
+		job, err = i.jobs.Wait(ctx, job.ID, i.waitTimeout)
+		if err != nil {
+			return nil, nil, fmt.Errorf("failed to wait for inquiry job: %w", err)
+		}
+	}
+
+	return inquireToolResult(job)
+}
+
+// inquireToolResult converts a [services.InquireJob] into an MCP tool result.
+func inquireToolResult(job *services.InquireJob) (*mcp.CallToolResult, *InquireOutput, error) {
+	out := &InquireOutput{
+		Status: string(job.Status),
+		IsNew:  job.IsNew,
+		Error:  job.Error,
+	}
+	if job.ID != uuid.Nil() {
+		out.JobID = job.ID.String()
+	}
+	if !job.Status.IsTerminal() && job.Stage != "" {
+		out.Stage = string(job.Stage)
+	}
+	if job.Collection != nil {
+		out.Collection = models.NewCollectionSummaryFromModel(job.Collection)
+	}
+	if job.Status == services.JobStatusCompleted {
+		out.Warnings = inquireWarnings(job)
+	}
+	if job.Status == services.JobStatusFailed {
+		if out.Error == "" {
+			out.Error = "inquiry job failed"
+		}
+		return &mcp.CallToolResult{IsError: true}, out, nil
+	}
+	return &mcp.CallToolResult{IsError: false}, out, nil
 }
 
 // inquireWarnings explains a newly fetched collection that is much smaller than requested.
-func inquireWarnings(res *services.InquireResult, limit int) []string {
-	if !res.IsNew || float64(res.SeedCount) >= float64(limit)*lowSeedRatio {
+func inquireWarnings(job *services.InquireJob) []string {
+	if !job.IsNew || job.ResultLimit <= 0 || float64(job.SeedCount) >= float64(job.ResultLimit)*lowSeedRatio {
 		return nil
 	}
 	return []string{fmt.Sprintf(
 		"OpenAlex returned only %d of the %d requested works. Every query term must appear in the title or abstract, "+
 			"and only %s are fetched. Try a shorter query with a single concept.",
-		res.SeedCount, limit, seedFilters,
+		job.SeedCount, job.ResultLimit, seedFilters,
 	)}
 }
 

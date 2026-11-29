@@ -22,7 +22,9 @@ WORKFLOW
 1. `list` to reuse an existing collection. Otherwise run `inquire` with ONE
    concept of 1-3 words per call (every term must appear in the title or
    abstract). Give it a `name` so later calls can refer to it. Use a limit
-   of 200-500.
+   of 200-500. If `inquire` returns `status: "pending"` or `"running"` with
+   a `job_id` and `stage`, poll `inquire_status(job_id=...)` until `status`
+   is `"completed"` (or `"failed"`).
 2. `tos` for root (10-20), trunk (10-20) and leaf (up to 40). This is the
    backbone of a review: roots = background, trunk = how the field
    developed, leaves = the research front.

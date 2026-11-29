@@ -23,6 +23,8 @@ Follow this systematic network-analysis methodology using the bibx MCP tools:
   fetch literature and construct the citation network using
   `inquire(query={{printf "%q" .Topic}}, limit=300)`.
 {{- end}}
+- If `inquire` returns `status: "pending"` or `"running"` with a `job_id`,
+  poll `inquire_status(job_id="<job_id>")` until `status` is `"completed"`.
 - Understand the Tree of Science (ToS) model: Review `bibx:/summary` to
   understand the structural role of roots (foundations), trunks (methodological
   bridges), and leaves (modern frontiers).

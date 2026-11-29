@@ -22,6 +22,8 @@ Follow this step-by-step methodology using the bibx MCP tools:
   fetch and analyze literature from OpenAlex by calling
   `inquire(query={{printf "%q" .Topic}}, limit=300)`.
 {{- end}}
+- If `inquire` returns `status: "pending"` or `"running"` with a `job_id`,
+  poll `inquire_status(job_id="<job_id>")` until `status` is `"completed"`.
 - Understand the Tree of Science (ToS) methodology: Read resource
   `bibx:/summary` to understand how literature is categorized into foundational
   origins (Roots), structural methodologies (Trunks), and contemporary frontiers
