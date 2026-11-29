@@ -3,7 +3,8 @@
 ## Status
 
 Accepted. Supersedes the part of ADR-001 that placed the MCP server under
-`internal/`.
+`internal/`. The `NewServer` signature was later extended to require
+`services.InquireJobService` by [ADR-004](ADR-004-async-inquire-jobs.md).
 
 ## Context
 
