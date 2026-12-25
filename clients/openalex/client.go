@@ -283,16 +283,35 @@ func jsonFields(t any) []string {
 	return fields
 }
 
+func workIDsToIDs(workIDs *WorkIDs) *collections.Set[string] {
+	ids := collections.NewSet[string]()
+	if workIDs.OpenAlex != "" {
+		ids.Add(fmt.Sprintf("%s:%s", "openalex", workIDs.OpenAlex))
+	}
+	if workIDs.DOI != "" {
+		ids.Add(fmt.Sprintf("%s:%s", "doi", utils.ExtractDOI(workIDs.DOI)))
+	}
+	if workIDs.MAG != "" {
+		ids.Add(fmt.Sprintf("%s:%s", "mag", workIDs.MAG))
+	}
+	if workIDs.PMID != "" {
+		ids.Add(fmt.Sprintf("%s:%s", "pmid", workIDs.PMID))
+	}
+	if workIDs.PMCID != "" {
+		ids.Add(fmt.Sprintf("%s:%s", "pmcid", workIDs.PMCID))
+	}
+	if workIDs.Arxiv != "" {
+		ids.Add(fmt.Sprintf("%s:%s", "arxiv", workIDs.Arxiv))
+	}
+	for _, id := range workIDs.ISBN {
+		ids.Add(fmt.Sprintf("%s:%s", "isbn", id))
+	}
+	return ids
+}
+
 // ToWork transforms an OpenAlex [Work] to a [models.Work].
 func ToWork(work *Work) *models.Work {
-	ids := collections.NewSet[string]()
-	for source, id := range work.IDs {
-		realID := id
-		if source == "doi" {
-			realID = utils.ExtractDOI(id)
-		}
-		ids.Add(fmt.Sprintf("%s:%s", source, realID))
-	}
+	ids := workIDsToIDs(&work.IDs)
 	var authors []string
 	for _, author := range work.Authorships {
 		authors = append(authors, utils.InvertName(author.Author.DisplayName))

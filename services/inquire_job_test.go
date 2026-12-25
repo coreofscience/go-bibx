@@ -74,13 +74,13 @@ func TestOpenAlexAnalysisService_InquireEmitsStages(t *testing.T) {
 	w1 := &openalex.Work{
 		ID:              "https://openalex.org/W1",
 		Title:           &title1,
-		IDs:             map[string]string{"openalex": "https://openalex.org/W1"},
+		IDs:             openalex.WorkIDs{OpenAlex: "https://openalex.org/W1"},
 		ReferencedWorks: []string{"https://openalex.org/W2"},
 	}
 	w2 := &openalex.Work{
 		ID:    "https://openalex.org/W2",
 		Title: &title2,
-		IDs:   map[string]string{"openalex": "https://openalex.org/W2"},
+		IDs:   openalex.WorkIDs{OpenAlex: "https://openalex.org/W2"},
 	}
 
 	oaClient := openalexmocks.NewMockClient(t)

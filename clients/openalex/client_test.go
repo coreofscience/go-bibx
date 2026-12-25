@@ -186,7 +186,7 @@ func TestReferenceToWork_DoesNotShadowRichPermalink(t *testing.T) {
 	landingURL := "https://publisher.example.com/paper"
 	rich := openalex.ToWork(&openalex.Work{
 		ID:  "https://openalex.org/W999",
-		IDs: map[string]string{"openalex": "https://openalex.org/W999"},
+		IDs: openalex.WorkIDs{OpenAlex: "https://openalex.org/W999"},
 		PrimaryLocation: &openalex.WorkLocation{
 			LandingPageURL: &landingURL,
 		},
@@ -337,4 +337,30 @@ func TestToWork_PageRange(t *testing.T) {
 			assert.Equal(t, tt.want, work.Page)
 		})
 	}
+}
+
+func TestToWork_IDs(t *testing.T) {
+	work := openalex.ToWork(&openalex.Work{
+		ID: "https://openalex.org/W1",
+		IDs: openalex.WorkIDs{
+			OpenAlex: "https://openalex.org/W1",
+			DOI:      "https://doi.org/10.1000/xyz123",
+			MAG:      "123456789",
+			PMID:     "https://pubmed.ncbi.nlm.nih.gov/12345",
+			PMCID:    "https://www.ncbi.nlm.nih.gov/pmc/articles/PMC12345",
+			Arxiv:    "2301.00001",
+			ISBN:     []string{"978-0-12-345678-9", "978-0-98-765432-1"},
+		},
+	})
+
+	assert.ElementsMatch(t, []string{
+		"openalex:https://openalex.org/W1",
+		"doi:10.1000/xyz123",
+		"mag:123456789",
+		"pmid:https://pubmed.ncbi.nlm.nih.gov/12345",
+		"pmcid:https://www.ncbi.nlm.nih.gov/pmc/articles/PMC12345",
+		"arxiv:2301.00001",
+		"isbn:978-0-12-345678-9",
+		"isbn:978-0-98-765432-1",
+	}, work.IDs.Items())
 }
