@@ -31,25 +31,25 @@ func TestOpenAlexAnalysisService_InquireAndSearch(t *testing.T) {
 	w1 := &openalex.Work{
 		ID:              "https://openalex.org/W1",
 		Title:           &title1,
-		IDs:             map[string]string{"openalex": "https://openalex.org/W1"},
+		IDs:             openalex.WorkIDs{OpenAlex: "https://openalex.org/W1"},
 		ReferencedWorks: []string{"https://openalex.org/W2", "https://openalex.org/W3"},
 	}
 	w2 := &openalex.Work{
 		ID:              "https://openalex.org/W2",
 		Title:           &title2,
-		IDs:             map[string]string{"openalex": "https://openalex.org/W2"},
+		IDs:             openalex.WorkIDs{OpenAlex: "https://openalex.org/W2"},
 		ReferencedWorks: []string{"https://openalex.org/W4"},
 	}
 	w3 := &openalex.Work{
 		ID:              "https://openalex.org/W3",
 		Title:           &title3,
-		IDs:             map[string]string{"openalex": "https://openalex.org/W3"},
+		IDs:             openalex.WorkIDs{OpenAlex: "https://openalex.org/W3"},
 		ReferencedWorks: []string{"https://openalex.org/W4"},
 	}
 	w4 := &openalex.Work{
 		ID:    "https://openalex.org/W4",
 		Title: &title4,
-		IDs:   map[string]string{"openalex": "https://openalex.org/W4"},
+		IDs:   openalex.WorkIDs{OpenAlex: "https://openalex.org/W4"},
 	}
 
 	worksMap := map[string]*openalex.Work{
@@ -157,17 +157,17 @@ func TestOpenAlexAnalysisService_InquireRefreshesOutdatedCollection(t *testing.T
 
 	w1 := &openalex.Work{
 		ID:              "https://openalex.org/W1",
-		IDs:             map[string]string{"openalex": "https://openalex.org/W1"},
+		IDs:             openalex.WorkIDs{OpenAlex: "https://openalex.org/W1"},
 		ReferencedWorks: []string{"https://openalex.org/W2", "https://openalex.org/W3"},
 	}
 	w2 := &openalex.Work{
 		ID:              "https://openalex.org/W2",
-		IDs:             map[string]string{"openalex": "https://openalex.org/W2"},
+		IDs:             openalex.WorkIDs{OpenAlex: "https://openalex.org/W2"},
 		ReferencedWorks: []string{"https://openalex.org/W3"},
 	}
 	w3 := &openalex.Work{
 		ID:  "https://openalex.org/W3",
-		IDs: map[string]string{"openalex": "https://openalex.org/W3"},
+		IDs: openalex.WorkIDs{OpenAlex: "https://openalex.org/W3"},
 	}
 
 	setup := func(t *testing.T) (*openalexmocks.MockClient, services.AnalysisService, *services.SQLiteCollectionService, *services.Collection) {
@@ -295,24 +295,24 @@ func TestOpenAlexAnalysisService_ReCleansAfterEnrichDiscardsMissingReferences(t 
 	w1 := &openalex.Work{
 		ID:              "https://openalex.org/W1",
 		Title:           new("Paper 1"),
-		IDs:             map[string]string{"openalex": "https://openalex.org/W1"},
+		IDs:             openalex.WorkIDs{OpenAlex: "https://openalex.org/W1"},
 		ReferencedWorks: []string{"https://openalex.org/W3", "https://openalex.org/W_MISSING"},
 	}
 	w2 := &openalex.Work{
 		ID:              "https://openalex.org/W2",
 		Title:           new("Paper 2"),
-		IDs:             map[string]string{"openalex": "https://openalex.org/W2"},
+		IDs:             openalex.WorkIDs{OpenAlex: "https://openalex.org/W2"},
 		ReferencedWorks: []string{"https://openalex.org/W3"},
 	}
 	w3 := &openalex.Work{
 		ID:    "https://openalex.org/W3",
 		Title: new("Paper 3"),
-		IDs:   map[string]string{"openalex": "https://openalex.org/W3"},
+		IDs:   openalex.WorkIDs{OpenAlex: "https://openalex.org/W3"},
 	}
 	w4 := &openalex.Work{
 		ID:              "https://openalex.org/W4",
 		Title:           new("Isolated After Enrich"),
-		IDs:             map[string]string{"openalex": "https://openalex.org/W4"},
+		IDs:             openalex.WorkIDs{OpenAlex: "https://openalex.org/W4"},
 		ReferencedWorks: []string{"https://openalex.org/W_MISSING"},
 	}
 

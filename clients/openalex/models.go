@@ -63,10 +63,21 @@ type WorkLocation struct {
 	Source         *WorkLocationSource `json:"source"`
 }
 
+// WorkIDs contains the known IDs of a given work
+type WorkIDs struct {
+	OpenAlex string   `json:"openalex"`
+	DOI      string   `json:"doi"`
+	MAG      string   `json:"mag"`
+	PMID     string   `json:"pmid"`
+	PMCID    string   `json:"pmcid"`
+	Arxiv    string   `json:"arxiv"`
+	ISBN     []string `json:"isbn"`
+}
+
 // Work represents a scholarly work entity returned by the OpenAlex API.
 type Work struct {
 	ID                    string            `json:"id"`
-	IDs                   map[string]string `json:"ids"`
+	IDs                   WorkIDs           `json:"ids"`
 	DOI                   *string           `json:"doi"`
 	Title                 *string           `json:"title"`
 	Type                  string            `json:"type"`
